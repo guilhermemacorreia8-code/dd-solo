@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>D&D Solo</title>
+    <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@700&family=Urbanist:wght@400;700&display=swap" rel="stylesheet">
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { background: #000; overflow: hidden; font-family: 'Urbanist', sans-serif; }
+        
+        #vtt-app-canvas {
+            width: 1380px;
+            height: 752px;
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            transform-origin: center center;
+            overflow: hidden;
+            background: #000;
+        }
+
+        /* SCREEN 1: MENU */
+        #tela-menu-inicial {
+            width: 100%;
+            height: 100%;
+            background: url('menu_fundo.jpg') no-repeat center;
+            background-size: cover;
+            position: absolute;
+            display: block;
+            z-index: 10;
+        }
+
+        .menu-container {
+            display: flex !important;
+            flex-direction: column !important;
+            gap: 8px !important;
+            position: absolute !important;
+            bottom: 50px !important;
+            left: 50% !important;
+            transform: translateX(-50%) !important;
+            width: auto;
+        }
+
+        .rpg-btn {
+            width: 280px; /* Ajuste para o tamanho real do seu botao_criacao/botao_base */
+            height: 44px;
+            background: url('botao_base.png') no-repeat center;
+            background-size: 100% 100%;
+            border: none;
+            color: #e5c158;
+            font-family: 'Cinzel', serif;
+            font-size: 13px;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: filter 0.2s;
+        }
+        .rpg-btn:hover { filter: brightness(1.3); }
+
+        /* SCREEN 2: CREATION */
+        #tela-criacao-campanha {
+            width: 100%;
+            height: 100%;
+            background: url('criacao_fundo.jpg') no-repeat center;
+            background-size: cover;
+            position: absolute;
+            display: none;
+            z-index: 5;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="vtt-app-canvas">
+        <div id="tela-menu-inicial">
+            <div class="menu-container">
+                <button class="rpg-btn" onclick="irParaCriacao()">Iniciar Nova Aventura</button>
+                <button class="rpg-btn">Carregar Saga Salva</button>
+                <button class="rpg-btn">Selecionar Campanha</button>
+                <button class="rpg-btn">Bestiário & Lore</button>
+                <button class="rpg-btn">Configurações</button>
+            </div>
+        </div>
+
+        <div id="tela-criacao-campanha">
+            <div id="ficha-overlay" style="display: none !important; position: absolute; left: 35px; top: 100px; width: 280px; height: 500px; z-index: 6; background: url('ficha_base.png') no-repeat center; background-size: 100% 100%; padding: 45px 25px 25px 25px;">
+                <div style="color: #e5c158; font-family: 'Cinzel', serif; font-size: 14px; font-weight: 700; margin-bottom: 10px;">
+                    PERSONAGEM <span class="help-icon" title="Clique para digitar o nome, raça e alocar os atributos arrastando ou clicando nos tokens abaixo.">[?]</span>
+                </div>
+                <input type="text" id="char-name" placeholder="Nome do Herói" style="background: transparent; border: none; border-bottom: 1px solid rgba(0,0,0,0.2); font-family: 'Urbanist', sans-serif; font-size: 16px; width: 85%; margin-bottom: 15px; padding: 2px; color: #332211;">
+                <input type="text" id="char-class" placeholder="Classe" style="background: transparent; border: none; border-bottom: 1px solid rgba(0,0,0,0.2); font-family: 'Urbanist', sans-serif; font-size: 14px; width: 40%; color: #332211;">
+                <input type="text" id="char-race" placeholder="Raça" style="background: transparent; border: none; border-bottom: 1px solid rgba(0,0,0,0.2); font-family: 'Urbanist', sans-serif; font-size: 14px; width: 40%; margin-left: 5%; color: #332211;">
+                
+                <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 40px; text-align: center;">
+                    <div class="attr-slot" style="height: 40px; color:#332211; font-weight:bold; padding-top:15px; font-size:14px; cursor:pointer;">-</div>
+                    <div class="attr-slot" style="height: 40px; color:#332211; font-weight:bold; padding-top:15px; font-size:14px; cursor:pointer;">-</div>
+                    <div class="attr-slot" style="height: 40px; color:#332211; font-weight:bold; padding-top:15px; font-size:14px; cursor:pointer;">-</div>
+                    <div class="attr-slot" style="height: 40px; color:#332211; font-weight:bold; padding-top:15px; font-size:14px; cursor:pointer;">-</div>
+                    <div class="attr-slot" style="height: 40px; color:#332211; font-weight:bold; padding-top:15px; font-size:14px; cursor:pointer;">-</div>
+                    <div class="attr-slot" style="height: 40px; color:#332211; font-weight:bold; padding-top:15px; font-size:14px; cursor:pointer;">-</div>
+                </div>
+
+                <div id="tokens-container" style="display: flex; gap: 5px; margin-top: 140px; justify-content: center;">
+                    <div class="token-dnd" onclick="selectToken(this)" style="background: #222; border: 1px solid #e5c158; color: #e5c158; padding: 4px 8px; border-radius: 4px; font-size: 12px; cursor: pointer; font-weight: bold;">15</div>
+                    <div class="token-dnd" onclick="selectToken(this)" style="background: #222; border: 1px solid #e5c158; color: #e5c158; padding: 4px 8px; border-radius: 4px; font-size: 12px; cursor: pointer; font-weight: bold;">14</div>
+                    <div class="token-dnd" onclick="selectToken(this)" style="background: #222; border: 1px solid #e5c158; color: #e5c158; padding: 4px 8px; border-radius: 4px; font-size: 12px; cursor: pointer; font-weight: bold;">13</div>
+                    <div class="token-dnd" onclick="selectToken(this)" style="background: #222; border: 1px solid #e5c158; color: #e5c158; padding: 4px 8px; border-radius: 4px; font-size: 12px; cursor: pointer; font-weight: bold;">12</div>
+                    <div class="token-dnd" onclick="selectToken(this)" style="background: #222; border: 1px solid #e5c158; color: #e5c158; padding: 4px 8px; border-radius: 4px; font-size: 12px; cursor: pointer; font-weight: bold;">10</div>
+                    <div class="token-dnd" onclick="selectToken(this)" style="background: #222; border: 1px solid #e5c158; color: #e5c158; padding: 4px 8px; border-radius: 4px; font-size: 12px; cursor: pointer; font-weight: bold;">8</div>
+                </div>
+            </div>
+
+            <div id="bloco-pedra-central" style="position: absolute; top: 52%; left: 50%; transform: translate(-50%, -50%); width: 760px !important; height: 500px !important; background: url('painel_central.png') no-repeat center; background-size: 100% 100% !important; z-index: 6; padding: 40px; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: space-between;">
+                
+                <div style="text-align: center; width: 100%;">
+                    <h3 style="color: #e5c158; font-family: 'Cinzel', serif; font-size: 14px; letter-spacing: 1px; margin-bottom: 12px;">
+                        MESTRE DINÂMICO - CONSTRUTOR DE AVENTURAS <span class="help-icon" title="Escolha a diretriz de comportamento da IA Master para a sua crônica.">[?]</span>
+                    </h3>
+                    <div style="display: flex; justify-content: space-around; width: 100%; margin-top: 5px;">
+                        <div class="modo-btn" style="color: #e5c158; font-family: 'Cinzel', serif; font-size: 11px; cursor: pointer; opacity: 0.6; text-align:center;"><strong>Destino</strong><br><span style="font-size:8px; font-family:'Urbanist';">D20 Clássico</span></div>
+                        <div class="modo-btn" style="color: #e5c158; font-family: 'Cinzel', serif; font-size: 11px; cursor: pointer; opacity: 0.6; text-align:center;"><strong>Cósmico</strong><br><span style="font-size:8px; font-family:'Urbanist';">Sci-Fi Magic</span></div>
+                        <div class="modo-btn" style="color: #e5c158; font-family: 'Cinzel', serif; font-size: 11px; cursor: pointer; opacity: 1; text-shadow: 0 0 8px #e5c158; text-align:center;"><strong>Grimdark</strong><br><span style="font-size:8px; font-family:'Urbanist';">Fantasia Sombria</span></div>
+                        <div class="modo-btn" style="color: #e5c158; font-family: 'Cinzel', serif; font-size: 11px; cursor: pointer; opacity: 0.6; text-align:center;"><strong>Ancient</strong><br><span style="font-size:8px; font-family:'Urbanist';">Alta Magia</span></div>
+                        <div class="modo-btn" style="color: #e5c158; font-family: 'Cinzel', serif; font-size: 11px; cursor: pointer; opacity: 0.6; text-align:center;"><strong>Runic</strong><br><span style="font-size:8px; font-family:'Urbanist';">Poder Rúnico</span></div>
+                    </div>
+                </div>
+
+                <div style="width: 100%; text-align: center;">
+                    <h4 style="color: #e5c158; font-family: 'Cinzel', serif; font-size: 12px; margin-bottom: 5px;">
+                        A CENTELHA LIVRE <span class="help-icon" title="Digite as diretrizes iniciais ou clique em uma das tags flutuantes para preencher a semente do mundo.">[?]</span>
+                    </h4>
+                    <div style="display: flex; gap: 8px; justify-content: center; margin-bottom: 8px;">
+                        <span class="semente-tag" style="color:#e5c158; font-size: 10px; cursor:pointer; border: 1px dotted #e5c158; padding: 2px 5px;">[Grimdark]</span>
+                        <span class="semente-tag" style="color:#e5c158; font-size: 10px; cursor:pointer; border: 1px dotted #e5c158; padding: 2px 5px;">[Alta Magia]</span>
+                        <span class="semente-tag" style="color:#e5c158; font-size: 10px; cursor:pointer; border: 1px dotted #e5c158; padding: 2px 5px;">[Mar de Vidro]</span>
+                    </div>
+                    <textarea id="semente-input" placeholder="[Digite sua semente ou use uma flutuante]" style="width: 90%; height: 45px; background: url('botao_criacao.png') no-repeat center; background-size: 100% 100%; border: none; padding: 12px; color: #fff; font-family: 'Urbanist', sans-serif; font-size: 12px; resize: none; text-align: center; outline: none;"></textarea>
+                </div>
+
+                <div style="display: flex; gap: 20px; width: 90%; justify-content: center; margin-bottom: 10px;">
+                    <button class="action-btn" id="btn-role-destino" style="width: 180px; height: 40px; background: url('botao_criacao.png') no-repeat center; background-size: 100% 100%; border: none; color: #e5c158; font-family: 'Cinzel', serif; font-size: 12px; font-weight: bold; cursor: pointer; transition: filter 0.2s;">ROLE O DESTINO</button>
+                    <button class="action-btn" id="btn-mestre-caotico" style="width: 180px; height: 40px; background: url('botao_criacao.png') no-repeat center; background-size: 100% 100%; border: none; color: #e5c158; font-family: 'Cinzel', serif; font-size: 12px; font-weight: bold; cursor: pointer; transition: filter 0.2s;">MESTRE CAÓTICO</button>
+                </div>
+            </div>
+
+            <style>
+                .help-icon {
+                    display: inline-block;
+                    width: 16px;
+                    height: 16px;
+                    background: #e5c158;
+                    color: #000;
+                    border-radius: 50%;
+                    text-align: center;
+                    font-family: 'Urbanist', sans-serif;
+                    font-size: 11px;
+                    font-weight: bold;
+                    line-height: 16px;
+                    cursor: help;
+                    margin-left: 4px;
+                }
+                .action-btn:hover, .token-dnd:hover { filter: brightness(1.3); }
+            </style>
+        </div>
+    </div>
+
+    <script>
+        // ESCALONAMENTO GLOBAL
+        function ajustarTela() {
+            const canvas = document.getElementById('vtt-app-canvas');
+            const escala = Math.min(window.innerWidth / 1380, window.innerHeight / 752);
+            canvas.style.transform = `translate(-50%, -50%) scale(${escala})`;
+        }
+        window.addEventListener('resize', ajustarTela);
+        ajustarTela();
+
+        // TRANSIÇÃO DE TELA
+        function irParaCriacao() {
+            document.getElementById('tela-menu-inicial').style.display = 'none';
+            document.getElementById('tela-criacao-campanha').style.display = 'block';
+        }
+
+        // LÓGICA DE SELEÇÃO E ALOCAÇÃO DOS ATRIBUTOS
+        let selectedTokenElement = null;
+        let selectedTokenValue = null;
+
+        function selectToken(element) {
+            if (element.classList.contains('allocated')) return;
+
+            // Remove classe selecionada de todos os tokens
+            document.querySelectorAll('.token-dnd').forEach(tok => {
+                tok.classList.remove('selected');
+                tok.style.boxShadow = 'none';
+                tok.style.borderColor = '#e5c158';
+            });
+
+            // Se clicou no mesmo, desseleciona
+            if (selectedTokenElement === element) {
+                selectedTokenElement = null;
+                selectedTokenValue = null;
+                return;
+            }
+
+            selectedTokenElement = element;
+            selectedTokenValue = parseInt(element.textContent);
+            element.classList.add('selected');
+            element.style.boxShadow = '0 0 10px #e5c158';
+            element.style.borderColor = '#fff';
+        }
+
+        document.addEventListener('DOMContentLoaded', () => {
+            // Seleção de Modos
+            const modoBtns = document.querySelectorAll('.modo-btn');
+            modoBtns.forEach(btn => {
+                btn.addEventListener('click', () => {
+                    modoBtns.forEach(b => {
+                        b.style.opacity = '0.6';
+                        b.style.textShadow = 'none';
+                    });
+                    btn.style.opacity = '1';
+                    btn.style.textShadow = '0 0 8px #e5c158';
+                });
+            });
+
+            // Clique nas Tags de Semente
+            const sementeTags = document.querySelectorAll('.semente-tag');
+            const sementeInput = document.getElementById('semente-input');
+            sementeTags.forEach(tag => {
+                tag.addEventListener('click', () => {
+                    const currentVal = sementeInput.value.trim();
+                    const tagText = tag.textContent;
+                    if (currentVal) {
+                        sementeInput.value = currentVal + ' ' + tagText;
+                    } else {
+                        sementeInput.value = tagText;
+                    }
+                });
+            });
+
+            // Alocação nos Atributos
+            const slots = document.querySelectorAll('.attr-slot');
+            slots.forEach(slot => {
+                slot.addEventListener('click', () => {
+                    const currentVal = slot.textContent.trim();
+
+                    // Se já tiver valor, libera
+                    if (currentVal !== '-') {
+                        const valToRelease = currentVal;
+                        const tokens = document.querySelectorAll('.token-dnd');
+                        for (let tok of tokens) {
+                            if (tok.textContent === valToRelease && tok.classList.contains('allocated')) {
+                                tok.classList.remove('allocated');
+                                tok.style.opacity = '1';
+                                tok.style.pointerEvents = 'auto';
+                                break;
+                            }
+                        }
+                        slot.textContent = '-';
+                    }
+
+                    // Se tiver um token selecionado, preenche o slot
+                    if (selectedTokenValue !== null && selectedTokenElement !== null) {
+                        slot.textContent = selectedTokenValue;
+                        
+                        selectedTokenElement.classList.remove('selected');
+                        selectedTokenElement.classList.add('allocated');
+                        selectedTokenElement.style.opacity = '0.3';
+                        selectedTokenElement.style.pointerEvents = 'none';
+                        selectedTokenElement.style.boxShadow = 'none';
+                        selectedTokenElement.style.borderColor = '#e5c158';
+
+                        selectedTokenElement = null;
+                        selectedTokenValue = null;
+                    }
+                });
+            });
+
+            // Botões de Ação
+            const btnRoleDestino = document.getElementById('btn-role-destino');
+            const btnMestreCaotico = document.getElementById('btn-mestre-caotico');
+
+            const iniciarJogo = (tipoMestre) => {
+                const nome = document.getElementById('char-name').value.trim();
+                const classe = document.getElementById('char-class').value.trim();
+                const raca = document.getElementById('char-race').value.trim();
+
+                if (!nome || !classe || !raca) {
+                    alert('Por favor, preencha o Nome, Classe e Raça do seu Herói.');
+                    return;
+                }
+
+                let allAllocated = true;
+                slots.forEach(s => {
+                    if (s.textContent.trim() === '-') {
+                        allAllocated = false;
+                    }
+                });
+
+                if (!allAllocated) {
+                    alert('Por favor, distribua todos os 6 atributos da ficha.');
+                    return;
+                }
+
+                const semente = sementeInput.value.trim();
+                let modoAtivo = 'Grimdark';
+                modoBtns.forEach(b => {
+                    if (b.style.opacity === '1') {
+                        modoAtivo = b.querySelector('strong').textContent;
+                    }
+                });
+
+                alert(`Aventura Iniciada!\nHerói: ${nome} (${raca} ${classe})\nModo: ${modoAtivo}\nSemente: ${semente || 'Nenhuma (Gerada pela IA)'}\nTipo de Início: ${tipoMestre}`);
+            };
+
+            if (btnRoleDestino) btnRoleDestino.addEventListener('click', () => iniciarJogo('ROLE O DESTINO'));
+            if (btnMestreCaotico) btnMestreCaotico.addEventListener('click', () => iniciarJogo('MESTRE CAÓTICO'));
+        });
+    </script>
+</body>
+</html>

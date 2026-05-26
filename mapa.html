@@ -1,0 +1,1106 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>D&D Solo RPG - Mapa</title>
+    <link rel="stylesheet" href="css/style.css">
+    <!-- Leaflet CSS -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin=""/>
+    <link href="https://fonts.googleapis.com/icon?family=Material+Icons+Round" rel="stylesheet">
+    <style>
+        body, html {
+            margin: 0;
+            padding: 0;
+            height: 100%;
+            overflow: hidden;
+            background-color: var(--bg-dark);
+        }
+        #map {
+            width: 100%;
+            height: 100%;
+            z-index: 1;
+        }
+        .map-overlay {
+            position: absolute;
+            bottom: 20px;
+            left: 20px;
+            z-index: 1000;
+            background: rgba(22, 22, 26, 0.85);
+            backdrop-filter: blur(5px);
+            padding: 15px;
+            border-radius: 8px;
+            border: 1px solid var(--border-color);
+            color: var(--text-primary);
+            max-width: 300px;
+            pointer-events: none;
+            transition: opacity 0.3s ease;
+        }
+        .map-overlay h3 {
+            margin-bottom: 5px;
+            font-size: 1.1rem;
+        }
+        .map-overlay p {
+            font-size: 0.9rem;
+            color: var(--text-secondary);
+        }
+        #dice-toast {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            z-index: 1000;
+            background: var(--accent-color);
+            color: white;
+            padding: 15px 25px;
+            border-radius: 8px;
+            font-family: var(--font-heading);
+            font-size: 1.5rem;
+            font-weight: bold;
+            box-shadow: var(--shadow-glow);
+            opacity: 0;
+            transform: translateY(-20px);
+            transition: all 0.3s ease;
+            pointer-events: none;
+        }
+        #dice-toast.show {
+            opacity: 1;
+            transform: translateY(0);
+        }
+
+        /* Battlemap Tático — substitui o grid 8x8 */
+        #battlemap-container {
+            display: none;
+            position: absolute;
+            top: 0; left: 0;
+            width: 100vw; height: 100vh;
+            z-index: 200;
+            background: #060608;
+            overflow: hidden;
+        }
+        #battlemap-bg {
+            position: absolute;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            background-size: contain;
+            background-repeat: no-repeat;
+            background-position: center;
+            opacity: 0;
+            transition: opacity 0.8s ease-in-out;
+            will-change: opacity;
+            transform: translate3d(0, 0, 0);
+        }
+        #battlemap-bg.visible { opacity: 1; }
+        #battlemap-tokens {
+            position: absolute;
+            /* Tokens ficam numa área central com margens para não serem cortados */
+            top: 5%; left: 5%;
+            width: 90%; height: 90%;
+        }
+        #battlemap-generating {
+            position: absolute;
+            top: 50%; left: 50%;
+            transform: translate(-50%, -50%);
+            color: rgba(212, 175, 55, 0.7);
+            font-family: var(--font-heading);
+            font-size: 1.1rem;
+            letter-spacing: 2px;
+            text-transform: uppercase;
+            animation: pulse-text 1.5s ease-in-out infinite;
+            pointer-events: none;
+        }
+        @keyframes pulse-text {
+            0%, 100% { opacity: 0.4; }
+            50% { opacity: 1; }
+        }
+        /* Token de entidade flutuante sobre o battlemap */
+        .battle-token {
+            position: absolute;
+            width: 52px; height: 52px;
+            border-radius: 50%;
+            transform: translate3d(-50%, -50%, 0);
+            display: flex; align-items: center; justify-content: center;
+            font-size: 11px; font-weight: bold; color: white;
+            background-size: cover; background-position: center;
+            cursor: pointer;
+            transition: left 0.7s cubic-bezier(0.16, 1, 0.3, 1),
+                        top  0.7s cubic-bezier(0.16, 1, 0.3, 1),
+                        transform 0.2s ease, filter 0.2s ease;
+            box-sizing: border-box;
+            z-index: 210;
+            will-change: left, top, transform;
+        }
+        .battle-token:hover {
+            transform: translate3d(-50%, -50%, 0) scale(1.18);
+            filter: brightness(1.3);
+            z-index: 300;
+        }
+        .battle-token.player {
+            border: 3px solid #2ecc71;
+            box-shadow: 0 0 0 2px rgba(46,204,113,0.3), 0 0 18px rgba(46,204,113,0.6);
+            background-color: rgba(46, 204, 113, 0.25);
+        }
+        .battle-token.monster {
+            border: 3px solid #e74c3c;
+            box-shadow: 0 0 0 2px rgba(231,76,60,0.3), 0 0 18px rgba(231,76,60,0.6);
+            background-color: rgba(231, 76, 60, 0.25);
+        }
+        .battle-token.npc {
+            border: 3px solid #9b59b6;
+            box-shadow: 0 0 0 2px rgba(155,89,182,0.3), 0 0 18px rgba(155,89,182,0.6);
+            background-color: rgba(155, 89, 182, 0.25);
+        }
+        /* Label do token */
+        .battle-token-label {
+            position: absolute;
+            bottom: -18px; left: 50%;
+            transform: translateX(-50%);
+            white-space: nowrap;
+            font-size: 10px; font-weight: bold;
+            color: rgba(255,255,255,0.9);
+            text-shadow: 0 1px 4px rgba(0,0,0,0.9);
+            pointer-events: none;
+        }
+
+        /* Scenery Screen - Estado 1 (Standby Base) */
+        #scenery-screen-base {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: 100;
+            /* Fallback CSS puro: gradiente medieval escuro — nunca tela preta */
+            background: linear-gradient(135deg, #1a0f00 0%, #0a0500 100%);
+            /* Standby RPG: imagem gerada por IA — local, sem dependência de internet */
+            background-image: url('/assets/images/scenery/standby.png');
+            background-size: cover;
+            background-position: center;
+            background-repeat: no-repeat;
+            transition: opacity 0.6s ease-in-out;
+            opacity: 1;
+        }
+        #scenery-screen-base::after {
+            content: '';
+            position: absolute;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background: radial-gradient(circle, rgba(0,0,0,0.15) 30%, rgba(10,10,14,0.92) 100%);
+            pointer-events: none;
+        }
+
+        /* Scenery Screen - Estado 2 (IA / Exploração) */
+        #scenery-screen-ia {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: 101; /* Overlays the Standby Base */
+            background-color: transparent;
+            background-size: cover;
+            background-position: center;
+            background-repeat: no-repeat;
+            transition: opacity 0.5s ease-in-out, filter 0.5s ease-in-out;
+            opacity: 0; /* Starts hidden until exploration triggers */
+        }
+        #scenery-screen-ia::after {
+            content: '';
+            position: absolute;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background: radial-gradient(circle, rgba(0,0,0,0.1) 40%, rgba(10,10,14,0.85) 100%);
+            pointer-events: none;
+        }
+        .hidden {
+            display: none !important;
+            opacity: 0 !important;
+            pointer-events: none !important;
+        }
+
+        /* Luxury RPG Sidebar */
+        #rpg-sidebar {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            bottom: 20px;
+            width: 340px;
+            background: #111116;
+            border: 2px solid #d4af37;
+            border-radius: 12px;
+            box-shadow: 0 10px 40px rgba(0,0,0,0.85), 0 0 20px rgba(212, 175, 55, 0.15);
+            z-index: 1000;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+            transform: translateX(120%);
+            transition: transform 0.4s cubic-bezier(0.16, 1, 0.3, 1);
+            color: #e2e8f0;
+            font-family: var(--font-body);
+        }
+        #rpg-sidebar.active {
+            transform: translateX(0);
+        }
+        .sidebar-header {
+            height: 180px;
+            position: relative;
+            overflow: hidden;
+            border-bottom: 2px solid #d4af37;
+            background-color: #1a1a24;
+        }
+        .sidebar-header img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+        }
+        .sidebar-header-gradient {
+            position: absolute;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background: linear-gradient(to bottom, rgba(17,17,22,0.1) 40%, rgba(17,17,22,0.95) 100%);
+        }
+        .sidebar-header-title {
+            position: absolute;
+            bottom: 12px;
+            left: 16px;
+            right: 16px;
+        }
+        .sidebar-header-title h2 {
+            margin: 0;
+            font-family: var(--font-heading);
+            font-size: 1.5rem;
+            color: #d4af37;
+            text-shadow: 0 2px 4px rgba(0,0,0,0.9);
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+        .sidebar-header-title p {
+            margin: 2px 0 0 0;
+            font-size: 0.8rem;
+            color: #a0aec0;
+            text-transform: capitalize;
+        }
+        .sidebar-close {
+            position: absolute;
+            top: 10px;
+            right: 10px;
+            background: rgba(0, 0, 0, 0.6);
+            border: 1px solid #d4af37;
+            color: #d4af37;
+            border-radius: 50%;
+            width: 32px;
+            height: 32px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            z-index: 1010;
+            transition: all 0.2s ease;
+        }
+        .sidebar-close:hover {
+            background: #d4af37;
+            color: #111116;
+            box-shadow: 0 0 10px #d4af37;
+        }
+        .sidebar-content {
+            flex: 1;
+            padding: 16px;
+            overflow-y: auto;
+            display: flex;
+            flex-direction: column;
+            gap: 16px;
+        }
+        .hp-ac-container {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+        .ac-shield {
+            width: 46px;
+            height: 48px;
+            background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%23d4af37'%3E%3Cpath d='M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4z'/%3E%3C/svg%3E") no-repeat center;
+            background-size: contain;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: bold;
+            font-size: 1.1rem;
+            color: #111116;
+            padding-bottom: 2px;
+            filter: drop-shadow(0 2px 4px rgba(0,0,0,0.5));
+        }
+        .hp-bar-wrapper {
+            flex: 1;
+            height: 24px;
+            background: rgba(0,0,0,0.6);
+            border: 1px solid rgba(212, 175, 55, 0.4);
+            border-radius: 6px;
+            position: relative;
+            overflow: hidden;
+            box-shadow: inset 0 2px 4px rgba(0,0,0,0.6);
+        }
+        .hp-bar-fill {
+            height: 100%;
+            background: linear-gradient(to right, #7a0010, #d32f2f, #f44336);
+            width: 100%;
+            transition: width 0.4s cubic-bezier(0.16, 1, 0.3, 1);
+        }
+        .hp-bar-text {
+            position: absolute;
+            top: 0; left: 0; right: 0; bottom: 0;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 0.8rem;
+            font-family: monospace;
+            font-weight: bold;
+            color: #fff;
+            text-shadow: 0 1px 3px rgba(0,0,0,0.9);
+        }
+        .stats-grid {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 8px;
+        }
+        .stat-box {
+            background: rgba(255,255,255,0.02);
+            border: 1px solid rgba(212, 175, 55, 0.15);
+            border-radius: 6px;
+            padding: 8px 4px;
+            text-align: center;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.2);
+            transition: all 0.2s ease;
+        }
+        .stat-box:hover {
+            border-color: #d4af37;
+            background: rgba(212, 175, 55, 0.05);
+        }
+        .stat-label {
+            font-size: 0.7rem;
+            color: #a0aec0;
+            text-transform: uppercase;
+            font-weight: bold;
+            letter-spacing: 0.5px;
+        }
+        .stat-val {
+            font-size: 1.1rem;
+            font-weight: bold;
+            color: #d4af37;
+            margin-top: 2px;
+        }
+        .stat-mod {
+            font-size: 0.75rem;
+            color: #718096;
+        }
+        .sidebar-section-title {
+            font-family: var(--font-heading);
+            font-size: 0.85rem;
+            font-weight: bold;
+            color: #d4af37;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            border-bottom: 1px solid rgba(212, 175, 55, 0.25);
+            padding-bottom: 4px;
+            margin-bottom: 8px;
+            margin-top: 5px;
+        }
+        .actions-list {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+        .action-item {
+            background: rgba(255,255,255,0.01);
+            border-left: 2px solid #d4af37;
+            padding: 8px 10px;
+            border-radius: 0 6px 6px 0;
+            font-size: 0.85rem;
+            line-height: 1.4;
+        }
+        .action-item strong {
+            color: #d4af37;
+        }
+    </style>
+</head>
+<body>
+    
+    <div id="map"></div>
+    <div id="scenery-screen-base"></div>
+    <div id="scenery-screen-ia" class="hidden"></div>
+
+    <!-- Battlemap Tático (substitui o grid 8x8) -->
+    <div id="battlemap-container">
+        <div id="battlemap-bg"></div>
+        <div id="battlemap-generating">⚔️ Gerando mapa tático...</div>
+        <div id="battlemap-tokens"></div>
+    </div>
+    
+    <div class="map-overlay" id="location-info">
+        <h3 id="loc-title">Aguardando Mestre...</h3>
+        <p id="loc-desc">O mapa será atualizado conforme a narrativa avança.</p>
+        <div class="vtt-actions" style="margin-top: 15px;">
+            <a href="https://www.dndbeyond.com/games" target="_blank" rel="noopener noreferrer" style="display: block; padding: 10px; background: var(--accent-color); color: white; text-align: center; text-decoration: none; border-radius: 4px; font-family: var(--font-body); font-weight: bold;">Abrir D&D Beyond Maps (VTT)</a>
+        </div>
+    </div>
+
+    <!-- Luxury RPG Sidebar -->
+    <div id="rpg-sidebar">
+        <button class="sidebar-close" id="sidebar-close-btn">
+            <span class="material-icons-round">close</span>
+        </button>
+        <div class="sidebar-header">
+            <img id="sidebar-img" src="https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?w=200&h=200&fit=crop" alt="Rosto da Criatura">
+            <div class="sidebar-header-gradient"></div>
+            <div class="sidebar-header-title">
+                <h2 id="sidebar-title">Nome do Monstro</h2>
+                <p id="sidebar-subtitle">Tipo do Monstro</p>
+            </div>
+        </div>
+        <div class="sidebar-content">
+            <div class="hp-ac-container">
+                <div class="ac-shield" id="sidebar-ac" title="Classe de Armadura (CA)">10</div>
+                <div class="hp-bar-wrapper">
+                    <div class="hp-bar-fill" id="sidebar-hp-fill"></div>
+                    <div class="hp-bar-text" id="sidebar-hp-text">10 / 10 HP</div>
+                </div>
+            </div>
+            
+            <div>
+                <div class="sidebar-section-title">Atributos</div>
+                <div class="stats-grid">
+                    <div class="stat-box">
+                        <div class="stat-label">FOR</div>
+                        <div class="stat-val" id="stat-str">10</div>
+                        <div class="stat-mod" id="stat-str-mod">(+0)</div>
+                    </div>
+                    <div class="stat-box">
+                        <div class="stat-label">DES</div>
+                        <div class="stat-val" id="stat-dex">10</div>
+                        <div class="stat-mod" id="stat-dex-mod">(+0)</div>
+                    </div>
+                    <div class="stat-box">
+                        <div class="stat-label">CON</div>
+                        <div class="stat-val" id="stat-con">10</div>
+                        <div class="stat-mod" id="stat-con-mod">(+0)</div>
+                    </div>
+                    <div class="stat-box">
+                        <div class="stat-label">INT</div>
+                        <div class="stat-val" id="stat-int">10</div>
+                        <div class="stat-mod" id="stat-int-mod">(+0)</div>
+                    </div>
+                    <div class="stat-box">
+                        <div class="stat-label">SAB</div>
+                        <div class="stat-val" id="stat-wis">10</div>
+                        <div class="stat-mod" id="stat-wis-mod">(+0)</div>
+                    </div>
+                    <div class="stat-box">
+                        <div class="stat-label">CAR</div>
+                        <div class="stat-val" id="stat-cha">10</div>
+                        <div class="stat-mod" id="stat-cha-mod">(+0)</div>
+                    </div>
+                </div>
+            </div>
+            
+            <div>
+                <div class="sidebar-section-title">Ações e Ataques</div>
+                <div class="actions-list" id="sidebar-actions">
+                    <!-- Dinâmico -->
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div id="dice-toast">d20: 20</div>
+
+    <!-- Leaflet JS -->
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+    <script>
+        // Listen for main window storage broadcast events
+        window.addEventListener('storage', (event) => {
+            if (event.key === 'dnd_map_state' && event.newValue === 'waiting') {
+                console.log("[mapa] ⏳ Recebido sinal: Aguardando o Mestre...");
+                
+                // Hide battlemap container
+                const container = document.getElementById('battlemap-container');
+                if (container) container.style.display = 'none';
+                
+                // Reset base standby view
+                const sceneryBase = document.getElementById('scenery-screen-base');
+                if (sceneryBase) {
+                    sceneryBase.style.opacity = '1';
+                    sceneryBase.style.backgroundImage = 'none';
+                    sceneryBase.style.backgroundColor = '#0a0500';
+                }
+                const sceneryIA = document.getElementById('scenery-screen-ia');
+                if (sceneryIA) {
+                    sceneryIA.style.opacity = '0';
+                    sceneryIA.classList.add('hidden');
+                }
+                
+                // Render text transition screen
+                let transitionText = document.getElementById('map-waiting-text');
+                if (!transitionText) {
+                    transitionText = document.createElement('div');
+                    transitionText.id = 'map-waiting-text';
+                    transitionText.style.cssText = `
+                        position: absolute;
+                        top: 50%; left: 50%;
+                        transform: translate(-50%, -50%);
+                        color: #d4af37;
+                        font-family: 'Cinzel', serif;
+                        font-size: 1.8rem;
+                        text-align: center;
+                        text-shadow: 0 0 15px rgba(212, 175, 55, 0.6);
+                        z-index: 150;
+                        text-transform: uppercase;
+                        letter-spacing: 2px;
+                        animation: pulse-text 1.5s ease-in-out infinite;
+                    `;
+                    document.body.appendChild(transitionText);
+                }
+                transitionText.textContent = "Aguardando o Mestre revelar o cenário...";
+                transitionText.style.display = 'block';
+                
+                // Reset HUD overlay
+                const locTitle = document.getElementById('loc-title');
+                const locDesc = document.getElementById('loc-desc');
+                if (locTitle) locTitle.textContent = "Aguardando Mestre...";
+                if (locDesc) locDesc.textContent = "Revele os detalhes da sua aventura na tela principal.";
+            }
+        });
+
+        // Monitoramento da Imagem de Standby Base (Estado 1)
+        const sceneryBase = document.querySelector('#scenery-screen-base');
+        if (sceneryBase) {
+            // Evento solicitado para escuta do erro (consistente com log por IA)
+            sceneryBase.onerror = () => console.log("FALHA CRÍTICA: O gerador de imagem por IA quebrou e a tela de standby ficou preta.");
+            
+            // Carrega imagem de boot em cache do localStorage se existir
+            const cachedBootImage = localStorage.getItem('boot_image_url');
+            if (cachedBootImage) {
+                sceneryBase.style.opacity = '0';
+                sceneryBase.style.backgroundImage = `url('${cachedBootImage}')`;
+                
+                const imgTest = new Image();
+                imgTest.onload = () => {
+                    console.log("SUCESSO: Imagem de standby por IA carregada com êxito: " + cachedBootImage);
+                    sceneryBase.style.opacity = '1';
+                };
+                imgTest.onerror = () => {
+                    console.log("FALHA CRÍTICA: O gerador de imagem por IA quebrou e a tela de standby ficou preta.");
+                    if (typeof sceneryBase.onerror === 'function') {
+                        sceneryBase.onerror();
+                    }
+                };
+                imgTest.src = cachedBootImage;
+            }
+        }
+
+        // Inicializa o Mapa focado como um Battlemap/VTT
+        const map = L.map('map', {
+            crs: L.CRS.Simple,
+            minZoom: -1,
+            maxZoom: 2,
+            zoomControl: true
+        });
+
+        // Adiciona um fundo escuro/grid genérico (Tamanho 1000x1000)
+        const bounds = [[0,0], [1000,1000]];
+        
+        // Criamos um fundo de colisor escuro e o grid
+        map.getContainer().style.backgroundColor = '#1a1a24';
+        map.getContainer().style.backgroundImage = 'linear-gradient(rgba(123, 44, 191, 0.1) 1px, transparent 1px), linear-gradient(90deg, rgba(123, 44, 191, 0.1) 1px, transparent 1px)';
+        map.getContainer().style.backgroundSize = '50px 50px';
+
+        map.fitBounds(bounds);
+        map.setView([500, 500], 0);
+
+        // Custom Marker Icon para os Heróis
+        const heroIcon = L.divIcon({
+            html: '<span class="material-icons-round" style="color: var(--text-highlight); font-size: 36px; text-shadow: 0 0 15px rgba(212, 175, 55, 0.8);">group</span>',
+            className: 'custom-div-icon',
+            iconSize: [32, 32],
+            iconAnchor: [16, 32]
+        });
+
+        let heroMarker = null;
+
+        // Tabelas de monstros oficiais recebidos via BroadcastChannel
+        const monsterStatsMap = new Map();
+
+        // Canal de Comunicação com a Janela Principal
+        const channel = new BroadcastChannel('dnd_solo_channel');
+        
+        channel.onmessage = (event) => {
+            const data = event.data;
+            
+            // Clear waiting screen when active map data comes in
+            if (data.type === 'UPDATE_MAP' || data.type === 'UPDATE_TACTICAL_MAP' || data.type === 'UPDATE_EXPLORATION_MAP') {
+                const waitingText = document.getElementById('map-waiting-text');
+                if (waitingText) waitingText.style.display = 'none';
+            }
+
+            if (data.type === 'SET_BOOT_IMAGE') {
+                const sceneryBase = document.getElementById('scenery-screen-base');
+                if (sceneryBase && data.payload.url) {
+                    sceneryBase.style.opacity = '0';
+                    sceneryBase.style.backgroundImage = `url('${data.payload.url}')`;
+                    
+                    const imgTest = new Image();
+                    imgTest.onload = () => {
+                        console.log("SUCESSO: Imagem de standby por IA carregada com êxito: " + data.payload.url);
+                        sceneryBase.style.opacity = '1';
+                    };
+                    imgTest.onerror = () => {
+                        console.log("FALHA CRÍTICA: O gerador de imagem por IA quebrou e a tela de standby ficou preta.");
+                    };
+                    imgTest.src = data.payload.url;
+                }
+            }
+
+            if (data.type === 'INIT') {
+                console.log('Conectado à Janela Principal');
+                document.getElementById('loc-title').textContent = "Conexão Estabelecida";
+                document.getElementById('loc-desc').textContent = "Aguardando contexto do mapa.";
+            }
+            
+            if (data.type === 'DICE_ROLL') {
+                showDiceToast(data.payload.sides, data.payload.result);
+            }
+
+            if (data.type === 'MONSTER_STATBLOCK') {
+                console.log("Recebido statblock oficial do monstro:", data.payload);
+                const monster = data.payload;
+                const key = monster.name.toLowerCase().trim();
+                monsterStatsMap.set(key, monster);
+                
+                // Se o sidebar estiver aberto exibindo este monstro, atualiza em tempo real!
+                const activeTitle = document.getElementById('sidebar-title').textContent.toLowerCase().trim();
+                if (document.getElementById('rpg-sidebar').classList.contains('active') && activeTitle.includes(key)) {
+                    populateSidebar(monster);
+                }
+            }
+
+            if (data.type === 'UPDATE_MAP') {
+                const loc = data.payload;
+                const gridX = 200 + Math.random() * 600;
+                const gridY = 200 + Math.random() * 600;
+
+                map.flyTo([gridY, gridX], 1);
+                
+                if (heroMarker) {
+                    heroMarker.setLatLng([gridY, gridX]);
+                } else {
+                    heroMarker = L.marker([gridY, gridX], {icon: heroIcon}).addTo(map);
+                }
+                
+                document.getElementById('loc-title').textContent = loc.title;
+                document.getElementById('loc-desc').textContent = loc.desc;
+            }
+
+            if (data.type === 'UPDATE_TACTICAL_MAP') {
+                // Modo Combate: Oculta telas de cenário, exibe battlemap
+                const sceneryBase = document.getElementById('scenery-screen-base');
+                const sceneryIA = document.getElementById('scenery-screen-ia');
+                if (sceneryBase) sceneryBase.style.opacity = '0';
+                if (sceneryIA) { sceneryIA.style.opacity = '0'; sceneryIA.classList.add('hidden'); }
+
+                renderBattlemap(data.payload);
+            }
+
+            if (data.type === 'UPDATE_BATTLEMAP_IMAGE') {
+                const bg = document.getElementById('battlemap-bg');
+                const generating = document.getElementById('battlemap-generating');
+                const imgSrc = data.payload.imageDataUrl || data.payload.fallbackUrl;
+                if (bg && imgSrc) {
+                    if (imgSrc.startsWith('data:')) {
+                        // Imagem base64 da IA — aplica diretamente
+                        bg.style.backgroundImage = `url('${imgSrc}')`;
+                        requestAnimationFrame(() => bg.classList.add('visible'));
+                        console.log('[mapa] ✅ Battlemap top-down gerado por IA aplicado.');
+                    } else {
+                        // URL local de fallback — pré-carrega
+                        const img = new Image();
+                        img.onload = () => {
+                            bg.style.backgroundImage = `url('${imgSrc}')`;
+                            bg.classList.add('visible');
+                        };
+                        img.src = imgSrc;
+                    }
+                    if (generating) generating.style.display = 'none';
+                } else if (bg) {
+                    // Nenhuma imagem disponível — remove o texto gerando
+                    if (generating) generating.style.display = 'none';
+                }
+            }
+
+
+            if (data.type === 'UPDATE_EXPLORATION_MAP') {
+                // Modo Exploração: exibe cenário com fade-in (fallback local ou imagem gerada por IA)
+                const sceneryScreenIA = document.getElementById('scenery-screen-ia');
+                const tacticalGrid = document.getElementById('tactical-grid');
+                
+                if (tacticalGrid) tacticalGrid.style.display = 'none';
+
+                if (sceneryScreenIA) {
+                    const imageUrl = data.payload.sceneryImage || '/assets/images/scenery/taverna.png';
+                    const isAIGenerated = data.payload.isAIGenerated === true;
+
+                    // Para data URLs (base64 da IA), carrega diretamente sem preloader de Image()
+                    // pois Image() não funciona bem com data URLs muito grandes
+                    const applyImage = (url) => {
+                        sceneryScreenIA.style.transition = 'opacity 0.7s ease-in-out';
+                        sceneryScreenIA.style.opacity = '0';
+                        setTimeout(() => {
+                            sceneryScreenIA.style.backgroundImage = `url('${url}')`;
+                            sceneryScreenIA.classList.remove('hidden');
+                            sceneryScreenIA.style.opacity = '1';
+                            if (isAIGenerated) {
+                                // Mostra badge "🎨 IA" brevemente ao exibir imagem gerada
+                                showAIImageBadge();
+                            }
+                        }, 350);
+                    };
+
+                    if (imageUrl.startsWith('data:')) {
+                        // Imagem base64 da IA — aplica diretamente
+                        applyImage(imageUrl);
+                    } else {
+                        // URL local — pré-carrega antes de exibir
+                        const imgPreloader = new Image();
+                        imgPreloader.onload = () => applyImage(imageUrl);
+                        imgPreloader.onerror = () => {
+                            console.warn('[mapa] Imagem de cenário falhou, usando fallback.');
+                            applyImage('/assets/images/scenery/taverna.png');
+                        };
+                        imgPreloader.src = imageUrl;
+                        // Exibe tela imediatamente com opacity baixa enquanto carrega
+                        sceneryScreenIA.classList.remove('hidden');
+                        sceneryScreenIA.style.opacity = '0.3';
+                    }
+                }
+                
+                // Atualiza HUD de localização com trecho da narrativa
+                const locTitle = document.getElementById('loc-title');
+                const locDesc = document.getElementById('loc-desc');
+                if (locTitle) {
+                    locTitle.textContent = data.payload.text
+                        ? data.payload.text.replace(/[*#_\[\]]/g, '').trim().substring(0, 45) + '...'
+                        : 'Exploração';
+                }
+                if (locDesc) {
+                    locDesc.textContent = data.payload.isAIGenerated
+                        ? '✨ Imagem gerada por IA para este cenário'
+                        : 'Ambiente imersivo carregado.';
+                }
+            }
+
+        };
+
+        // Exibe um badge temporário "✨ Gerado por IA" quando uma imagem de IA chega
+        function showAIImageBadge() {
+            let badge = document.getElementById('ai-image-badge');
+            if (!badge) {
+                badge = document.createElement('div');
+                badge.id = 'ai-image-badge';
+                badge.style.cssText = `
+                    position: fixed; bottom: 24px; right: 24px; z-index: 500;
+                    background: rgba(123, 44, 191, 0.92); color: #fff;
+                    padding: 8px 16px; border-radius: 20px;
+                    font-family: 'Cinzel', serif; font-size: 13px; font-weight: 600;
+                    box-shadow: 0 4px 20px rgba(123,44,191,0.5);
+                    opacity: 0; transition: opacity 0.4s ease;
+                    pointer-events: none; letter-spacing: 0.5px;
+                `;
+                badge.textContent = '✨ Cenário gerado por IA';
+                document.body.appendChild(badge);
+            }
+            badge.style.opacity = '1';
+            setTimeout(() => { badge.style.opacity = '0'; }, 3500);
+        }
+
+        function extractKeywordsForScenery(text) {
+            const lower = text.toLowerCase();
+            if (lower.includes('taverna') || lower.includes('estalagem') || lower.includes('inn') || lower.includes('tavern') || lower.includes('stonehill') || lower.includes('fogueira') || lower.includes('bebida')) {
+                return 'medieval tavern inn interior';
+            }
+            if (lower.includes('floresta') || lower.includes('forest') || lower.includes('árvores') || lower.includes('bosque') || lower.includes('mato') || lower.includes('trilha')) {
+                return 'fantasy forest wood road';
+            }
+            if (lower.includes('caverna') || lower.includes('cave') || lower.includes('gruta') || lower.includes('masmorra') || lower.includes('dungeon') || lower.includes('mina') || lower.includes('subterrâneo')) {
+                return 'dark fantasy dungeon cave interior';
+            }
+            if (lower.includes('estrada') || lower.includes('caminho') || lower.includes('rua') || lower.includes('ponte') || lower.includes('viagem')) {
+                return 'medieval road path trail';
+            }
+            if (lower.includes('cidade') || lower.includes('vila') || lower.includes('village') || lower.includes('town') || lower.includes('mercado') || lower.includes('portão')) {
+                return 'medieval fantasy town village';
+            }
+            if (lower.includes('castelo') || lower.includes('ruína') || lower.includes('castle') || lower.includes('ruin') || lower.includes('torre') || lower.includes('muralha')) {
+                return 'fantasy castle ruins';
+            }
+            return 'medieval landscape';
+        }
+
+        function getModifierText(score) {
+            const mod = Math.floor((score - 10) / 2);
+            return mod >= 0 ? `(+${mod})` : `(${mod})`;
+        }
+
+        function populateSidebar(data, isPlayer = false) {
+            const sidebar = document.getElementById('rpg-sidebar');
+            const titleEl = document.getElementById('sidebar-title');
+            const subtitleEl = document.getElementById('sidebar-subtitle');
+            const imgEl = document.getElementById('sidebar-img');
+            const acEl = document.getElementById('sidebar-ac');
+            const hpFill = document.getElementById('sidebar-hp-fill');
+            const hpText = document.getElementById('sidebar-hp-text');
+            const actionsEl = document.getElementById('sidebar-actions');
+
+            titleEl.textContent = data.name;
+            subtitleEl.textContent = isPlayer ? "Aventureiro (Jogador)" : data.type;
+            imgEl.src = data.image || (isPlayer ? 'https://api.dicebear.com/7.x/adventurer/svg?seed=Guilherme' : 'https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?w=200&h=200&fit=crop');
+            acEl.textContent = data.ac;
+
+            // HP logic (with large bar)
+            const currentHp = data.hp;
+            const maxHp = data.maxHp || data.hp; 
+            hpText.textContent = `${currentHp} / ${maxHp} HP`;
+            const percent = Math.max(0, Math.min(100, (currentHp / maxHp) * 100));
+            hpFill.style.width = `${percent}%`;
+
+            // Attributes
+            const stats = data.stats || { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 };
+            
+            document.getElementById('stat-str').textContent = stats.str;
+            document.getElementById('stat-str-mod').textContent = getModifierText(stats.str);
+
+            document.getElementById('stat-dex').textContent = stats.dex;
+            document.getElementById('stat-dex-mod').textContent = getModifierText(stats.dex);
+
+            document.getElementById('stat-con').textContent = stats.con;
+            document.getElementById('stat-con-mod').textContent = getModifierText(stats.con);
+
+            document.getElementById('stat-int').textContent = stats.int;
+            document.getElementById('stat-int-mod').textContent = getModifierText(stats.int);
+
+            document.getElementById('stat-wis').textContent = stats.wis;
+            document.getElementById('stat-wis-mod').textContent = getModifierText(stats.wis);
+
+            document.getElementById('stat-cha').textContent = stats.cha;
+            document.getElementById('stat-cha-mod').textContent = getModifierText(stats.cha);
+
+            // Actions list
+            actionsEl.innerHTML = '';
+            if (data.attacks && data.attacks.length > 0) {
+                data.attacks.forEach(att => {
+                    const div = document.createElement('div');
+                    div.className = 'action-item';
+                    div.innerHTML = att;
+                    actionsEl.appendChild(div);
+                });
+            } else {
+                const div = document.createElement('div');
+                div.className = 'action-item';
+                div.innerHTML = isPlayer 
+                    ? `<em>Use sua ficha oficial no D&D Beyond para disparar ações!</em>`
+                    : `<em>Nenhum ataque registrado.</em>`;
+                actionsEl.appendChild(div);
+            }
+
+            sidebar.classList.add('active');
+        }
+
+        function showSidebarForEntity(ent) {
+            const cleanName = ent.name.toLowerCase().trim();
+            
+            if (ent.type === 'player') {
+                // Monta dados do herói
+                const heroHp = localStorage.getItem('char_hp') || '28';
+                const heroAc = localStorage.getItem('char_ac') || '15';
+                
+                const heroData = {
+                    name: ent.name,
+                    hp: parseInt(heroHp),
+                    maxHp: 28, 
+                    ac: heroAc,
+                    image: 'https://api.dicebear.com/7.x/adventurer/svg?seed=Guilherme',
+                    type: 'Aventureiro (Herói)',
+                    stats: {
+                        str: 16,
+                        dex: 14,
+                        con: 15,
+                        int: 10,
+                        wis: 12,
+                        cha: 8
+                    },
+                    attacks: [
+                        `<strong>Espada Longa:</strong> +5 para acertar, dano 1d8+3 cortante`,
+                        `<strong>Ataque Desarmado:</strong> +5 para acertar, dano 4 de impacto`
+                    ]
+                };
+                populateSidebar(heroData, true);
+            } else {
+                // Procura na tabela de estatísticas recebidas
+                const officialMonster = monsterStatsMap.get(cleanName) || Array.from(monsterStatsMap.values()).find(m => m.name.toLowerCase().trim().includes(cleanName));
+                
+                if (officialMonster) {
+                    populateSidebar(officialMonster, false);
+                } else {
+                    // Fallback local se o Gemini ainda não sincronizou
+                    const localMonster = {
+                        name: ent.name,
+                        hp: 7,
+                        maxHp: 7,
+                        ac: 15,
+                        image: getMonsterImage(ent.name),
+                        type: 'humanoide',
+                        stats: { str: 8, dex: 14, con: 10, int: 10, wis: 8, cha: 8 },
+                        attacks: [`<strong>Cimitarra:</strong> +4 para acertar, dano 1d6+2`]
+                    };
+                    populateSidebar(localMonster, false);
+                }
+            }
+        }
+
+        // Close sidebar interaction
+        document.getElementById('sidebar-close-btn').addEventListener('click', () => {
+            document.getElementById('rpg-sidebar').classList.remove('active');
+        });
+
+        function getMonsterImage(name) {
+            const clean = name.toLowerCase().trim();
+            if (clean.includes('goblin')) {
+                return 'https://www.dnd5eapi.co/api/images/monsters/goblin.png';
+            }
+            if (clean.includes('wolf') || clean.includes('lobo') || clean.includes('dire')) {
+                return 'https://www.dnd5eapi.co/api/images/monsters/dire-wolf.png';
+            }
+            if (clean.includes('orc')) {
+                return 'https://www.dnd5eapi.co/api/images/monsters/orc.png';
+            }
+            if (clean.includes('skeleton') || clean.includes('esqueleto')) {
+                return 'https://www.dnd5eapi.co/api/images/monsters/skeleton.png';
+            }
+            if (clean.includes('zombie') || clean.includes('zumbi')) {
+                return 'https://www.dnd5eapi.co/api/images/monsters/zombie.png';
+            }
+            if (clean.includes('kobold')) {
+                return 'https://www.dnd5eapi.co/api/images/monsters/kobold.png';
+            }
+            // Fallback premium: Silhueta de guerreiro medieval em armadura (preto e branco de alta imersão)
+            return 'https://images.unsplash.com/photo-1559893088-c0787ebfc084?w=200&h=200&fit=crop';
+        }
+
+        // Estado do battlemap atual (para animações de movimento dos tokens)
+        let currentBattlemapState = { mapWidth: 8, mapHeight: 8, entities: new Map() };
+
+        function renderBattlemap(mapData) {
+            const container = document.getElementById('battlemap-container');
+            const tokensEl = document.getElementById('battlemap-tokens');
+            const bgEl = document.getElementById('battlemap-bg');
+            const generatingEl = document.getElementById('battlemap-generating');
+
+            container.style.display = 'block';
+
+            const w = mapData.map_width || 8;
+            const h = mapData.map_height || 8;
+            currentBattlemapState.mapWidth = w;
+            currentBattlemapState.mapHeight = h;
+
+            // Novo cenário: reseta imagem de fundo
+            if (mapData.new_scene !== false) {
+                bgEl.classList.remove('visible');
+                bgEl.style.backgroundImage = '';
+                if (generatingEl) generatingEl.style.display = 'block';
+            }
+
+            // Atualiza tokens com animação de movimento suave
+            if (mapData.placed_entities) {
+                // Remove tokens de entidades que saíram do mapa
+                const incomingNames = new Set(mapData.placed_entities.map(e => e.name));
+                for (const [name, el] of currentBattlemapState.entities.entries()) {
+                    if (!incomingNames.has(name)) {
+                        el.style.opacity = '0';
+                        setTimeout(() => el.remove(), 700);
+                        currentBattlemapState.entities.delete(name);
+                    }
+                }
+
+                mapData.placed_entities.forEach(ent => {
+                    // Converte posição do grid para % dentro da área de tokens
+                    const px = w > 1 ? (ent.x / (w - 1)) * 100 : 50;
+                    const py = h > 1 ? (ent.y / (h - 1)) * 100 : 50;
+
+                    let token = currentBattlemapState.entities.get(ent.name);
+
+                    if (!token) {
+                        // Cria token novo
+                        token = document.createElement('div');
+                        token.className = `battle-token ${ent.type || 'monster'}`;
+                        token.title = ent.name;
+
+                        // Determina avatar
+                        const cleanName = ent.name.toLowerCase().trim();
+                        let avatarUrl = '';
+                        if (ent.type === 'player' || cleanName === 'hero' || cleanName === 'herói') {
+                            avatarUrl = 'https://api.dicebear.com/7.x/adventurer/svg?seed=Guilherme';
+                        } else {
+                            const official = monsterStatsMap.get(cleanName) ||
+                                Array.from(monsterStatsMap.values()).find(m => m.name.toLowerCase().includes(cleanName));
+                            avatarUrl = (official?.image) || getMonsterImage(ent.name);
+                        }
+
+                        if (avatarUrl) token.style.backgroundImage = `url('${avatarUrl}')`;
+                        else token.textContent = ent.name.charAt(0).toUpperCase();
+
+                        // Label com nome
+                        const label = document.createElement('div');
+                        label.className = 'battle-token-label';
+                        label.textContent = ent.name;
+                        token.appendChild(label);
+
+                        // Clique abre sidebar
+                        token.addEventListener('click', (e) => {
+                            e.stopPropagation();
+                            showSidebarForEntity(ent);
+                        });
+
+                        token.style.opacity = '0';
+                        token.style.transition = 'opacity 0.4s ease, left 0.7s cubic-bezier(0.16,1,0.3,1), top 0.7s cubic-bezier(0.16,1,0.3,1), transform 0.2s ease';
+                        tokensEl.appendChild(token);
+                        currentBattlemapState.entities.set(ent.name, token);
+
+                        // Fade-in após append
+                        requestAnimationFrame(() => { token.style.opacity = '1'; });
+                    }
+
+                    // Anima movimento suave (funciona tanto para tokens novos quanto existentes)
+                    token.style.left = `${px}%`;
+                    token.style.top  = `${py}%`;
+                    // Atualiza dados do entity no token para clicks
+                    token.onclick = (e) => { e.stopPropagation(); showSidebarForEntity(ent); };
+                });
+            }
+
+            document.getElementById('loc-title').textContent = '⚔️ Modo Tático';
+            document.getElementById('loc-desc').textContent = `${mapData.placed_entities?.length || 0} entidades em campo — Clique para inspecionar`;
+        }
+
+        // UI Feedback
+        function showDiceToast(sides, result) {
+            const toast = document.getElementById('dice-toast');
+            toast.textContent = `Rolou d${sides}: ${result}`;
+            
+            // color change based on result
+            if(result === sides) toast.style.background = 'var(--success-color)';
+            else if(result === 1) toast.style.background = 'var(--danger-color)';
+            else toast.style.background = 'var(--accent-color)';
+
+            toast.classList.add('show');
+            setTimeout(() => {
+                toast.classList.remove('show');
+            }, 3000);
+        }
+
+        // Send ready message
+        channel.postMessage({ type: 'MAP_READY' });
+    </script>
+</body>
+</html>
